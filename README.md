@@ -141,7 +141,7 @@ docker compose up --build
    - Password
    - Confirm Password
 4. Click "Register" button
-5. You'll be redirected to login after successful registration
+5. You'll  be redirected to login after successful registration
 
 #### 2. Login
 1. Click "Login" in the navigation
