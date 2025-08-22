@@ -1,0 +1,283 @@
+openapi: 3.0.0
+info:
+  title: Worker Service API
+  description: Background job processor for order management system
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+servers:
+  - url: http://localhost:3004
+    description: Development server
+  - url: http://worker-service:3004
+    description: Docker service
+
+paths:
+  /:
+    get:
+      summary: Service information
+      description: Get basic service information
+      responses:
+        '200':
+          description: Service information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  version:
+                    type: string
+                  status:
+                    type: string
+                  documentation:
+                    type: string
+
+  /health:
+    get:
+      summary: Health check
+      description: Basic health check endpoint
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  uptime:
+                    type: number
+
+  /health/detailed:
+    get:
+      summary: Detailed health check
+      description: Detailed health check with system information
+      responses:
+        '200':
+          description: Detailed health information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  uptime:
+                    type: number
+                  environment:
+                    type: string
+                  version:
+                    type: string
+                  memory:
+                    type: object
+                  redis:
+                    type: object
+                  queues:
+                    type: object
+                  processing:
+                    type: object
+
+  /worker/status:
+    get:
+      summary: Get worker status
+      description: Get current worker service status and queue information
+      responses:
+        '200':
+          description: Worker status retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  uptime:
+                    type: number
+                  queues:
+                    type: object
+                    properties:
+                      order_queue:
+                        type: string
+                      notification_queue:
+                        type: string
+
+  /worker/queues/stats:
+    get:
+      summary: Get queue statistics
+      description: Get current queue lengths and status
+      responses:
+        '200':
+          description: Queue statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queues:
+                    type: object
+                    properties:
+                      order_queue:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+                          length:
+                            type: integer
+                          status:
+                            type: string
+                      notification_queue:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+                          length:
+                            type: integer
+                          status:
+                            type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /worker/queues/{queueName}/contents:
+    get:
+      summary: Get queue contents
+      description: Get contents of a specific queue for monitoring
+      parameters:
+        - name: queueName
+          in: path
+          required: true
+          description: Queue name
+          schema:
+            type: string
+            enum: [order_queue, notification_queue]
+        - name: limit
+          in: query
+          description: Maximum items to return
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Queue contents retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queue:
+                    type: string
+                  totalItems:
+                    type: integer
+                  displayedItems:
+                    type: integer
+                  contents:
+                    type: array
+                    items:
+                      type: object
+                  timestamp:
+                    type: string
+                    format: date-time
+        '400':
+          description: Invalid queue name
+
+  /worker/queues/{queueName}/clear:
+    delete:
+      summary: Clear queue
+      description: Clear all items from a specific queue
+      parameters:
+        - name: queueName
+          in: path
+          required: true
+          description: Queue name
+          schema:
+            type: string
+            enum: [order_queue, notification_queue]
+      responses:
+        '200':
+          description: Queue cleared successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  clearedItems:
+                    type: integer
+                  timestamp:
+                    type: string
+                    format: date-time
+        '400':
+          description: Invalid queue name
+
+  /worker/stats/processing:
+    get:
+      summary: Get processing statistics
+      description: Get background job processing statistics
+      responses:
+        '200':
+          description: Processing statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  processingStats:
+                    type: object
+                    properties:
+                      ordersProcessed:
+                        type: integer
+                      notificationsSent:
+                        type: integer
+                      averageProcessingTime:
+                        type: string
+                      successRate:
+                        type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /worker/trigger/process:
+    post:
+      summary: Trigger manual processing
+      description: Manually trigger background job processing
+      responses:
+        '200':
+          description: Processing triggered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  queues:
+                    type: object
+                    properties:
+                      order_queue:
+                        type: integer
+                      notification_queue:
+                        type: integer
+                  timestamp:
+                    type: string
+                    format: date-time

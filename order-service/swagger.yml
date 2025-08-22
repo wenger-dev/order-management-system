@@ -1,0 +1,628 @@
+openapi: 3.0.0
+info:
+  title: Order Service API
+  description: Order management service with Redis queue integration
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+servers:
+  - url: http://localhost:3003
+    description: Development server
+  - url: http://order-service:3003
+    description: Docker service
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    OrderItem:
+      type: object
+      properties:
+        _id:
+          type: string
+          description: Order item ID
+        product:
+          type: object
+          properties:
+            _id:
+              type: string
+            name:
+              type: string
+            sku:
+              type: string
+            price:
+              type: number
+            description:
+              type: string
+        quantity:
+          type: number
+          minimum: 1
+        price:
+          type: number
+          minimum: 0
+        total:
+          type: number
+          minimum: 0
+
+    Order:
+      type: object
+      properties:
+        _id:
+          type: string
+          description: Order ID
+        orderNumber:
+          type: string
+          description: Unique order number
+        customer:
+          type: object
+          properties:
+            userId:
+              type: string
+            email:
+              type: string
+            name:
+              type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        status:
+          type: string
+          enum: [pending, confirmed, processing, shipped, delivered, cancelled]
+        subtotal:
+          type: number
+          minimum: 0
+        tax:
+          type: number
+          minimum: 0
+        shipping:
+          type: number
+          minimum: 0
+        total:
+          type: number
+          minimum: 0
+        shippingAddress:
+          type: object
+          properties:
+            street:
+              type: string
+            city:
+              type: string
+            state:
+              type: string
+            zipCode:
+              type: string
+            country:
+              type: string
+        billingAddress:
+          type: object
+          properties:
+            street:
+              type: string
+            city:
+              type: string
+            state:
+              type: string
+            zipCode:
+              type: string
+            country:
+              type: string
+        paymentMethod:
+          type: string
+          enum: [credit_card, debit_card, paypal, bank_transfer]
+        paymentStatus:
+          type: string
+          enum: [pending, paid, failed, refunded]
+        notes:
+          type: string
+        estimatedDelivery:
+          type: string
+          format: date-time
+        actualDelivery:
+          type: string
+          format: date-time
+        isActive:
+          type: boolean
+        ageInDays:
+          type: number
+          description: Days since order creation
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateOrderRequest:
+      type: object
+      required:
+        - items
+        - customerEmail
+        - customerName
+        - paymentMethod
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              - productId
+              - quantity
+              - price
+            properties:
+              productId:
+                type: string
+              quantity:
+                type: number
+                minimum: 1
+              price:
+                type: number
+                minimum: 0
+        customerEmail:
+          type: string
+          format: email
+        customerName:
+          type: string
+        shippingAddress:
+          type: object
+          properties:
+            street:
+              type: string
+            city:
+              type: string
+            state:
+              type: string
+            zipCode:
+              type: string
+            country:
+              type: string
+        billingAddress:
+          type: object
+          properties:
+            street:
+              type: string
+            city:
+              type: string
+            state:
+              type: string
+            zipCode:
+              type: string
+            country:
+              type: string
+        paymentMethod:
+          type: string
+          enum: [credit_card, debit_card, paypal, bank_transfer]
+        tax:
+          type: number
+          minimum: 0
+          default: 0
+        shipping:
+          type: number
+          minimum: 0
+          default: 0
+
+    UpdateStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [pending, confirmed, processing, shipped, delivered, cancelled]
+        notes:
+          type: string
+
+    CancelOrderRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Reason for cancellation
+
+paths:
+  /:
+    get:
+      summary: Service information
+      description: Get basic service information
+      responses:
+        '200':
+          description: Service information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  version:
+                    type: string
+                  status:
+                    type: string
+                  documentation:
+                    type: string
+
+  /health:
+    get:
+      summary: Health check
+      description: Basic health check endpoint
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  uptime:
+                    type: number
+
+  /health/detailed:
+    get:
+      summary: Detailed health check
+      description: Detailed health check with system information
+      responses:
+        '200':
+          description: Detailed health information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  uptime:
+                    type: number
+                  environment:
+                    type: string
+                  version:
+                    type: string
+                  memory:
+                    type: object
+                  database:
+                    type: object
+                  redis:
+                    type: object
+
+  /orders:
+    get:
+      summary: Get all orders
+      description: Get paginated list of orders with filtering and sorting
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Page number
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          description: Items per page
+          required: false
+          schema:
+            type: integer
+            default: 20
+        - name: status
+          in: query
+          description: Filter by order status
+          required: false
+          schema:
+            type: string
+            enum: [pending, confirmed, processing, shipped, delivered, cancelled]
+        - name: customerId
+          in: query
+          description: Filter by customer ID (manager/admin only)
+          required: false
+          schema:
+            type: string
+        - name: startDate
+          in: query
+          description: Filter by start date (ISO format)
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          description: Filter by end date (ISO format)
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: sortBy
+          in: query
+          description: Sort field
+          required: false
+          schema:
+            type: string
+            enum: [createdAt, total, status]
+            default: createdAt
+        - name: sortOrder
+          in: query
+          description: Sort order
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: Orders retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Order'
+                  totalPages:
+                    type: integer
+                  currentPage:
+                    type: integer
+                  total:
+                    type: integer
+                  hasNext:
+                    type: boolean
+                  hasPrev:
+                    type: boolean
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+
+    post:
+      summary: Create new order
+      description: Create a new order and add to processing queue
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  order:
+                    $ref: '#/components/schemas/Order'
+                  queueStatus:
+                    type: string
+        '400':
+          description: Bad request
+        '401':
+          description: Authentication required
+
+  /orders/{id}:
+    get:
+      summary: Get order by ID
+      description: Get detailed order information
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Order ID
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Order retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  order:
+                    $ref: '#/components/schemas/Order'
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+        '404':
+          description: Order not found
+
+  /orders/{id}/status:
+    put:
+      summary: Update order status
+      description: Update order status and queue notification (manager/admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Order ID
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStatusRequest'
+      responses:
+        '200':
+          description: Order status updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  order:
+                    $ref: '#/components/schemas/Order'
+        '400':
+          description: Bad request
+        '401':
+          description: Authentication required
+        '403':
+          description: Manager access required
+        '404':
+          description: Order not found
+
+  /orders/{id}/cancel:
+    put:
+      summary: Cancel order
+      description: Cancel order and queue notification
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Order ID
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelOrderRequest'
+      responses:
+        '200':
+          description: Order cancelled successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  order:
+                    $ref: '#/components/schemas/Order'
+        '400':
+          description: Bad request
+        '401':
+          description: Authentication required
+        '403':
+          description: Access denied
+        '404':
+          description: Order not found
+
+  /orders/stats/overview:
+    get:
+      summary: Get order statistics
+      description: Get order overview statistics (manager/admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: startDate
+          in: query
+          description: Start date for statistics (ISO format)
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          description: End date for statistics (ISO format)
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Statistics retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalOrders:
+                    type: integer
+                  ordersByStatus:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                  totalRevenue:
+                    type: number
+                  averageOrderValue:
+                    type: number
+        '401':
+          description: Authentication required
+        '403':
+          description: Manager access required
+
+  /orders/status/{status}:
+    get:
+      summary: Get orders by status
+      description: Get orders filtered by specific status (manager/admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: path
+          required: true
+          description: Order status
+          schema:
+            type: string
+            enum: [pending, confirmed, processing, shipped, delivered, cancelled]
+        - name: page
+          in: query
+          description: Page number
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          description: Items per page
+          required: false
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Orders retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Order'
+                  totalPages:
+                    type: integer
+                  currentPage:
+                    type: integer
+                  total:
+                    type: integer
+        '401':
+          description: Authentication required
+        '403':
+          description: Manager access required

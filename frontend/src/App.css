@@ -1,0 +1,12 @@
+.App {
+  min-height: 100vh;
+}
+
+.navbar button {
+  float: right;
+  margin-top: -20px;
+}
+
+.navbar button:hover {
+  text-decoration: underline;
+}
